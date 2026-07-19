@@ -167,6 +167,21 @@ The device runs its own on-device timer and POSTs state changes to the server. I
 - **ESP32 device** — physical button + OLED, on-device timer, fire-and-forget POST
 - **AI layer** — optional Claude integration for block summaries (bring your own API key)
 
+## Standalone PWA (no server needed)
+
+The `pwa/` directory contains a standalone version that works entirely in your browser — no Python, no server, no install.
+
+### Deploy to Cloudflare Pages (or any static host)
+
+1. Push this repo to GitHub
+2. Go to [Cloudflare Pages](https://pages.cloudflare.com) > **Create a project** > Connect your repo
+3. Set **Build output directory** to `pwa`
+4. Deploy — your app is live at `your-project.pages.dev`
+
+Or just open `pwa/index.html` directly in your browser.
+
+The PWA version saves your worklog and break activities to localStorage. It supports offline use via service worker and can be installed as an app on desktop and mobile ("Add to Home Screen").
+
 ## Project layout
 
 ```
@@ -180,6 +195,10 @@ hermes/
   headroom_utils.py  Context compression for AI calls
   requirements.txt
   logs/            Daily Markdown worklogs (git-ignored)
+pwa/
+  index.html       Standalone PWA (no server, localStorage worklog)
+  manifest.json    PWA manifest (installable app)
+  sw.js            Service worker (offline support)
 ```
 
 ## API endpoints

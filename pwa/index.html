@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0d1117">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='40' fill='%233fb950'/><text x='50' y='62' text-anchor='middle' font-size='40' fill='%23000'>%E2%8F%B1</text></svg>">
+<title>FocusStone</title>
+<style>
+  :root { --bg: #0d1117; --fg: #c9d1d9; --card: #161b22; --border: #30363d;
+          --green: #3fb950; --blue: #58a6ff; --orange: #d29922; --red: #f85149; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, 'Segoe UI', sans-serif; background: var(--bg);
+         color: var(--fg); min-height: 100vh; display: flex; flex-direction: column;
+         align-items: center; padding: 2rem 1rem; }
+  h1 { font-size: 1.4rem; margin-bottom: 1.5rem; font-weight: 600; }
+  h1 span { color: var(--green); }
+  .card { background: var(--card); border: 1px solid var(--border);
+          border-radius: 12px; padding: 1.5rem; width: 100%; max-width: 480px;
+          margin-bottom: 1rem; }
+  .status { text-align: center; }
+  .state-label { font-size: .85rem; text-transform: uppercase; letter-spacing: .08em;
+                 color: #8b949e; margin-bottom: .25rem; }
+  .timer { font-size: 4rem; font-weight: 700; font-variant-numeric: tabular-nums;
+           letter-spacing: .04em; margin: .25rem 0; }
+  .timer.idle  { color: #8b949e; }
+  .timer.work  { color: var(--green); }
+  .timer.brk   { color: var(--blue); }
+  .phase-name { font-size: 1rem; font-weight: 600; text-transform: uppercase;
+                letter-spacing: .1em; margin-bottom: .5rem; }
+  .phase-name.idle  { color: #8b949e; }
+  .phase-name.work  { color: var(--green); }
+  .phase-name.brk   { color: var(--blue); }
+  .progress-bar { width: 100%; height: 4px; background: var(--border);
+                  border-radius: 2px; margin: .75rem 0; overflow: hidden; }
+  .progress-fill { height: 100%; border-radius: 2px; transition: width .3s linear; }
+  .progress-fill.work { background: var(--green); }
+  .progress-fill.brk  { background: var(--blue); }
+  .meta { display: flex; justify-content: center; gap: 1.5rem; margin-top: .5rem;
+          font-size: .85rem; color: #8b949e; }
+  .actions { display: flex; gap: .5rem; margin-top: 1rem; justify-content: center;
+             flex-wrap: wrap; }
+  .actions button { padding: .55rem 1.3rem; border-radius: 8px; border: 1px solid var(--border);
+                    background: var(--card); color: var(--fg); cursor: pointer;
+                    font-size: .9rem; transition: .15s; }
+  .actions button:hover:not(:disabled) { border-color: var(--green); color: #fff; }
+  .actions button.danger:hover:not(:disabled) { border-color: var(--red); }
+  .actions button:disabled { opacity: .35; cursor: not-allowed; }
+  .actions button.primary { background: var(--green); color: #000; border-color: var(--green);
+                            font-weight: 600; }
+  .actions button.primary:hover:not(:disabled) { background: #2ea043; }
+  .log { white-space: pre-wrap; font-family: 'Cascadia Code', 'Fira Code', monospace;
+         font-size: .82rem; line-height: 1.6; max-height: 300px; overflow-y: auto; }
+  .log:empty::after { content: 'No entries yet. Press Start Focus to begin your first block.';
+                      color: #484f58; font-style: italic; }
+  .toast { position: fixed; bottom: 1.5rem; left: 50%; transform: translateX(-50%);
+           background: var(--green); color: #000; padding: .5rem 1.2rem;
+           border-radius: 8px; font-size: .85rem; opacity: 0; transition: opacity .3s;
+           pointer-events: none; z-index: 10000; }
+  .toast.show { opacity: 1; }
+
+  /* ---- Full-screen alert overlay ---- */
+  .alert-overlay { position: fixed; inset: 0; z-index: 9999; display: none;
+                   flex-direction: column; align-items: center; justify-content: center;
+                   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  .alert-overlay.active { display: flex; }
+  .alert-overlay.work-done { background: rgba(63,185,80,.15); }
+  .alert-overlay.break-done { background: rgba(88,166,255,.15); }
+  @keyframes alertPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+  @keyframes bgFlash { 0%,100% { opacity: .85; } 50% { opacity: 1; } }
+  .alert-overlay.active { animation: bgFlash 1s ease-in-out infinite; }
+  .alert-box { background: var(--card); border: 2px solid var(--green);
+               border-radius: 16px; padding: 2.5rem 3rem; text-align: center;
+               animation: alertPulse 1.5s ease-in-out infinite;
+               max-width: 440px; width: 90%; max-height: 90vh; overflow-y: auto; }
+  .alert-overlay.break-done .alert-box { border-color: var(--blue); }
+  .alert-icon { font-size: 3.5rem; margin-bottom: .75rem; }
+  .alert-title { font-size: 1.6rem; font-weight: 700; margin-bottom: .5rem; }
+  .alert-overlay.work-done .alert-title { color: var(--green); }
+  .alert-overlay.break-done .alert-title { color: var(--blue); }
+  .alert-msg { color: #8b949e; font-size: 1rem; margin-bottom: 1.5rem; line-height: 1.5; }
+  .alert-btn { padding: .7rem 2rem; border-radius: 8px; border: none; font-size: 1rem;
+               font-weight: 600; cursor: pointer; transition: .15s; margin: .25rem; }
+  .alert-btn.green { background: var(--green); color: #000; }
+  .alert-btn.green:hover { background: #2ea043; }
+  .alert-btn.blue { background: var(--blue); color: #000; }
+  .alert-btn.blue:hover { background: #388bfd; }
+  .alert-btn.secondary { background: transparent; border: 1px solid var(--border);
+                          color: var(--fg); }
+  .alert-btn.secondary:hover { border-color: var(--fg); }
+
+  /* ---- Break exercise card ---- */
+  .exercise-card { background: rgba(88,166,255,.08); border: 1px solid rgba(88,166,255,.25);
+                   border-radius: 10px; padding: 1rem 1.2rem; margin-top: .75rem;
+                   text-align: left; line-height: 1.65; }
+  .exercise-card .ex-header { font-weight: 700; font-size: .9rem; color: var(--blue);
+                               margin-bottom: .4rem; display: flex; align-items: center; gap: .4rem; }
+  .exercise-card .ex-step { font-size: .85rem; color: var(--fg); margin: .2rem 0;
+                             padding-left: .2rem; }
+  .exercise-card .ex-step .num { color: var(--blue); font-weight: 600; margin-right: .35rem; }
+  .exercise-card .ex-duration { font-size: .78rem; color: #8b949e; margin-top: .3rem;
+                                 font-style: italic; }
+  .alert-exercise { margin-top: 1rem; margin-bottom: .5rem; }
+  .alert-exercise .exercise-card { background: rgba(63,185,80,.08);
+                                    border-color: rgba(63,185,80,.25); }
+  .alert-exercise .ex-header { color: var(--green); }
+  .alert-exercise .ex-step .num { color: var(--green); }
+  .break-exercise { width: 100%; max-width: 480px; }
+  .break-exercise .exercise-card { cursor: pointer; transition: border-color .2s; }
+  .break-exercise .exercise-card:hover { border-color: var(--blue); }
+
+  /* ---- Break Planner ---- */
+  .planner { transition: border-color .3s; }
+  .planner.highlight { border-color: var(--blue); }
+  .planner .state-label { display: flex; align-items: center; justify-content: space-between; }
+  .planner .state-label .count { font-size: .75rem; color: var(--blue); font-weight: 600; }
+  .quick-picks { display: flex; flex-wrap: wrap; gap: .4rem; margin: .6rem 0 .75rem; }
+  .quick-picks button { padding: .3rem .7rem; border-radius: 20px; border: 1px solid var(--border);
+                         background: transparent; color: #8b949e; font-size: .78rem;
+                         cursor: pointer; transition: .15s; white-space: nowrap; }
+  .quick-picks button:hover { border-color: var(--blue); color: var(--fg); }
+  .add-row { display: flex; gap: .4rem; margin-bottom: .6rem; }
+  .add-row input { flex: 1; padding: .45rem .7rem; border-radius: 8px;
+                   border: 1px solid var(--border); background: var(--bg); color: var(--fg);
+                   font-size: .85rem; outline: none; }
+  .add-row input:focus { border-color: var(--blue); }
+  .add-row input::placeholder { color: #484f58; }
+  .add-row button { padding: .45rem .9rem; border-radius: 8px; border: 1px solid var(--blue);
+                    background: transparent; color: var(--blue); font-size: .85rem;
+                    cursor: pointer; font-weight: 600; transition: .15s; white-space: nowrap; }
+  .add-row button:hover { background: rgba(88,166,255,.12); }
+  .activity-list { list-style: none; }
+  .activity-item { display: flex; align-items: center; gap: .5rem; padding: .35rem 0;
+                   border-bottom: 1px solid rgba(48,54,61,.5); font-size: .85rem; }
+  .activity-item:last-child { border-bottom: none; }
+  .activity-item input[type=checkbox] { accent-color: var(--blue); width: 16px; height: 16px;
+                                         cursor: pointer; flex-shrink: 0; }
+  .activity-item .act-text { flex: 1; }
+  .activity-item.done .act-text { text-decoration: line-through; color: #484f58; }
+  .activity-item .act-del { background: none; border: none; color: #484f58; cursor: pointer;
+                             font-size: .9rem; padding: 0 .2rem; line-height: 1; transition: .15s; }
+  .activity-item .act-del:hover { color: var(--red); }
+  .planner-empty { color: #484f58; font-size: .82rem; font-style: italic; padding: .3rem 0; }
+  .planner-footer { display: flex; justify-content: space-between; align-items: center;
+                     margin-top: .5rem; padding-top: .4rem; border-top: 1px solid var(--border); }
+  .planner-footer button { background: none; border: none; color: #484f58; font-size: .75rem;
+                            cursor: pointer; transition: .15s; }
+  .planner-footer button:hover { color: var(--fg); }
+  .planner-footer .done-count { font-size: .75rem; color: #8b949e; }
+
+  /* ---- Voice toggle ---- */
+  .voice-toggle { display: flex; align-items: center; justify-content: center;
+                  gap: .4rem; margin-top: .6rem; font-size: .8rem; color: #8b949e; }
+  .voice-toggle button { background: none; border: 1px solid var(--border); color: #8b949e;
+                          border-radius: 6px; padding: .25rem .6rem; font-size: .78rem;
+                          cursor: pointer; transition: .15s; }
+  .voice-toggle button.active { border-color: var(--blue); color: var(--blue); }
+  .voice-toggle button:hover { border-color: var(--fg); color: var(--fg); }
+
+  /* ---- Mobile responsive ---- */
+  @media (max-width: 520px) {
+    body { padding: 1rem .6rem; }
+    h1 { font-size: 1.2rem; margin-bottom: 1rem; }
+    .timer { font-size: 3.2rem; }
+    .card { padding: 1.1rem; border-radius: 10px; }
+    .actions button { padding: .65rem 1rem; font-size: .95rem; min-height: 44px; }
+    .alert-box { padding: 1.8rem 1.5rem; }
+    .alert-icon { font-size: 2.8rem; }
+    .alert-title { font-size: 1.3rem; }
+    .alert-btn { padding: .8rem 1.5rem; font-size: 1rem; min-height: 48px; min-width: 120px; }
+    .quick-picks button { padding: .4rem .65rem; font-size: .8rem; min-height: 36px; }
+    .add-row input { padding: .55rem .7rem; font-size: .9rem; min-height: 44px; }
+    .add-row button { padding: .55rem .8rem; font-size: .9rem; min-height: 44px; }
+    .activity-item { padding: .5rem 0; font-size: .9rem; min-height: 44px; }
+    .activity-item input[type=checkbox] { width: 20px; height: 20px; }
+    .activity-item .act-del { font-size: 1.1rem; padding: 0 .5rem; min-width: 32px;
+                               min-height: 32px; display: flex; align-items: center;
+                               justify-content: center; }
+    .exercise-card { padding: .9rem 1rem; }
+    .exercise-card .ex-step { font-size: .88rem; }
+    .meta { gap: 1rem; font-size: .8rem; }
+    .toast { font-size: .9rem; padding: .6rem 1rem; bottom: 1rem; }
+  }
+  @media (max-width: 360px) {
+    .timer { font-size: 2.6rem; }
+    .alert-box { padding: 1.4rem 1rem; }
+    .alert-btn { min-width: 100px; padding: .7rem 1rem; }
+  }
+  button, input, .activity-item { touch-action: manipulation; }
+</style>
+</head>
+<body>
+<h1><span>&#x25cf;</span> FocusStone</h1>
+
+<div class="card status">
+  <div class="phase-name idle" id="phase-name">READY</div>
+  <div class="timer idle" id="timer">25:00</div>
+  <div class="progress-bar"><div class="progress-fill" id="progress"></div></div>
+  <div class="meta">
+    <span>Blocks: <strong id="blocks">0</strong></span>
+    <span>Total: <strong id="total-time">0m</strong></span>
+  </div>
+  <div class="actions" id="actions">
+    <button class="primary" onclick="startFocus()">Start Focus</button>
+  </div>
+  <div class="voice-toggle">
+    <span>Voice:</span>
+    <button id="voice-btn" onclick="toggleVoice()" title="Toggle voice announcements">Off</button>
+  </div>
+</div>
+
+<div class="break-exercise" id="break-exercise" style="display:none;"></div>
+
+<div class="card planner" id="planner">
+  <div class="state-label">
+    <span>Break Activities</span>
+    <span class="count" id="planner-count"></span>
+  </div>
+  <div class="quick-picks" id="quick-picks"></div>
+  <div class="add-row">
+    <input type="text" id="activity-input" placeholder="Add something for your break..."
+           maxlength="80">
+    <button onclick="addActivityFromInput()">Add</button>
+  </div>
+  <ul class="activity-list" id="activity-list"></ul>
+  <div class="planner-footer" id="planner-footer" style="display:none;">
+    <span class="done-count" id="done-count"></span>
+    <button onclick="clearDoneActivities()">Clear done</button>
+  </div>
+</div>
+
+<div class="card">
+  <div class="state-label">Today's Worklog</div>
+  <div class="log" id="log"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="alert-overlay" id="alert-overlay">
+  <div class="alert-box">
+    <div class="alert-icon" id="alert-icon"></div>
+    <div class="alert-title" id="alert-title"></div>
+    <div class="alert-msg" id="alert-msg"></div>
+    <div id="alert-buttons"></div>
+  </div>
+</div>
+
+<script>
+var WORK_S  = 25 * 60;
+var BREAK_S = 5  * 60;
+var LONG_BREAK_S = 15 * 60;
+var LONG_EVERY = 4;
+
+// ---- Stretch exercises ----
+var exercises = [
+  { area: 'Neck', icon: '🦿', steps: [
+    'Slowly tilt your right ear toward your right shoulder. Hold 15 seconds.',
+    'Repeat on the left side. Hold 15 seconds.',
+    'Gently drop your chin to your chest, hold 10 seconds, then look up slightly. Repeat 3 times.'
+  ], duration: '~1.5 min'},
+  { area: 'Neck', icon: '🦿', steps: [
+    'Slowly roll your head in a full circle, 5 times clockwise.',
+    'Reverse direction, 5 times counterclockwise.',
+    'Tuck your chin toward your chest, press back gently with your hand. Hold 10 seconds.'
+  ], duration: '~1.5 min'},
+  { area: 'Shoulders', icon: '💪', steps: [
+    'Raise both shoulders up to your ears. Hold 3 seconds, then release. Repeat 8 times.',
+    'Roll shoulders forward in big circles, 10 times.',
+    'Roll shoulders backward in big circles, 10 times.'
+  ], duration: '~1.5 min'},
+  { area: 'Shoulders', icon: '💪', steps: [
+    'Reach your right arm across your chest. Pull it closer with your left hand. Hold 15 seconds.',
+    'Switch arms and repeat.',
+    'Clasp hands behind your back, straighten arms, lift slightly. Hold 15 seconds.'
+  ], duration: '~1.5 min'},
+  { area: 'Back', icon: '🫠', steps: [
+    'Seated: arch your back and look up (cow pose), hold 5 seconds.',
+    'Round your back and tuck your chin (cat pose), hold 5 seconds. Alternate 5 times.',
+    'Twist your torso to the right, hold the back of your chair. Hold 15 seconds. Repeat left.'
+  ], duration: '~2 min'},
+  { area: 'Back', icon: '🫠', steps: [
+    'Stand up. Place hands on your lower back and gently lean backward. Hold 10 seconds.',
+    'Bend forward at the waist, let arms dangle. Relax for 10 seconds.',
+    'With feet shoulder-width apart, reach one arm overhead and lean sideways. Hold 15 seconds each side.'
+  ], duration: '~2 min'},
+  { area: 'Wrists & Hands', icon: '✋', steps: [
+    'Extend your right arm, palm up. With your left hand, gently pull fingers down. Hold 15 seconds.',
+    'Flip: palm down, pull fingers toward you. Hold 15 seconds. Switch hands.',
+    'Make tight fists, then spread all fingers wide. Repeat 10 times.'
+  ], duration: '~1.5 min'},
+  { area: 'Wrists & Hands', icon: '✋', steps: [
+    'Rotate your wrists in circles: 10 times clockwise, 10 times counterclockwise.',
+    'Press palms together in front of your chest (prayer position). Push hands down until you feel a stretch. Hold 15 seconds.',
+    'Shake your hands loosely for 10 seconds to release tension.'
+  ], duration: '~1.5 min'},
+  { area: 'Eyes', icon: '👁️', steps: [
+    'Look at something 20 feet (6m) away for 20 seconds (the 20-20-20 rule).',
+    'Close your eyes. Roll them slowly in circles, 5 each direction.',
+    'Rub your palms together until warm, then cup them over your closed eyes for 15 seconds.'
+  ], duration: '~1.5 min'},
+  { area: 'Full Body', icon: '🧘', steps: [
+    'Stand up and reach both arms overhead. Stretch tall for 10 seconds.',
+    'Do 10 gentle squats (just halfway down is fine).',
+    'March in place for 20 seconds, lifting your knees high.'
+  ], duration: '~1.5 min'},
+  { area: 'Full Body', icon: '🧘', steps: [
+    'Stand up. Roll your ankles: 10 circles each foot.',
+    'Do 5 calf raises (rise on tiptoes, hold 2 seconds, lower).',
+    'Take 5 deep breaths: inhale 4 seconds, hold 4 seconds, exhale 6 seconds.'
+  ], duration: '~2 min'},
+  { area: 'Legs & Hips', icon: '🦵', steps: [
+    'Seated: extend one leg straight, flex your foot, hold 10 seconds. Switch legs.',
+    'Cross your right ankle over your left knee. Lean forward gently. Hold 15 seconds. Switch.',
+    'Stand up and do a standing quad stretch: grab one ankle behind you. Hold 15 seconds each leg.'
+  ], duration: '~2 min'}
+];
+
+var currentExercise = null;
+
+function pickExercise() {
+  currentExercise = exercises[Math.floor(Math.random() * exercises.length)];
+  return currentExercise;
+}
+
+function renderExerciseHTML(ex) {
+  var h = '<div class="exercise-card">';
+  h += '<div class="ex-header">' + ex.icon + ' ' + ex.area + ' Stretch</div>';
+  for (var i = 0; i < ex.steps.length; i++) {
+    h += '<div class="ex-step"><span class="num">' + (i + 1) + '.</span> ' + ex.steps[i] + '</div>';
+  }
+  h += '<div class="ex-duration">' + ex.duration + '</div></div>';
+  return h;
+}
+
+var phase = 'idle';
+var remaining = 0;
+var totalPhase = 0;
+var ticker = null;
+var blocks = 0;
+var totalWorkSeconds = 0;
+
+// ---- Local worklog (localStorage) ----
+function todayKey() {
+  return 'focusstone_log_' + new Date().toISOString().slice(0, 10);
+}
+
+function appendLog(line) {
+  var key = todayKey();
+  var log = localStorage.getItem(key) || '';
+  log += line + '\n';
+  localStorage.setItem(key, log);
+  refreshLog();
+}
+
+function refreshLog() {
+  var log = localStorage.getItem(todayKey()) || '';
+  document.getElementById('log').textContent = log;
+}
+
+function hhmm() {
+  var d = new Date();
+  return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+}
+
+// ---- Voice announcements ----
+var voiceEnabled = (localStorage.getItem('focusstone_voice') === 'true');
+var voiceInterval = null;
+
+function toggleVoice() {
+  voiceEnabled = !voiceEnabled;
+  localStorage.setItem('focusstone_voice', voiceEnabled);
+  renderVoiceBtn();
+  if (voiceEnabled) {
+    audioCtx.resume();
+    speak('Voice announcements on.');
+  }
+}
+
+function renderVoiceBtn() {
+  var btn = document.getElementById('voice-btn');
+  btn.textContent = voiceEnabled ? 'On' : 'Off';
+  btn.className = voiceEnabled ? 'active' : '';
+}
+
+function speak(text) {
+  if (!voiceEnabled || !('speechSynthesis' in window)) return;
+  window.speechSynthesis.cancel();
+  var u = new SpeechSynthesisUtterance(text);
+  u.rate = 0.95; u.pitch = 1.05; u.volume = 1;
+  var voices = window.speechSynthesis.getVoices();
+  for (var i = 0; i < voices.length; i++) {
+    if (voices[i].lang.indexOf('en') === 0 && voices[i].name.indexOf('Female') !== -1) {
+      u.voice = voices[i]; break;
+    }
+  }
+  window.speechSynthesis.speak(u);
+}
+
+function startVoiceReminder(text) {
+  stopVoiceReminder();
+  speak(text);
+  voiceInterval = setInterval(function() { speak(text); }, 12000);
+}
+
+function stopVoiceReminder() {
+  if (voiceInterval) { clearInterval(voiceInterval); voiceInterval = null; }
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+}
+
+// ---- Alarm sound ----
+var audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+var alarmInterval = null;
+
+function playAlarmOnce() {
+  var notes = [523, 659, 784];
+  for (var i = 0; i < notes.length; i++) {
+    (function(idx) {
+      var osc = audioCtx.createOscillator();
+      var gain = audioCtx.createGain();
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.frequency.value = notes[idx]; osc.type = 'triangle';
+      var t = audioCtx.currentTime + idx * 0.2;
+      gain.gain.setValueAtTime(0.5, t);
+      gain.gain.exponentialRampToValueAtTime(0.01, t + 0.5);
+      osc.start(t); osc.stop(t + 0.5);
+    })(i);
+  }
+}
+
+function startAlarm() { stopAlarm(); playAlarmOnce(); alarmInterval = setInterval(playAlarmOnce, 2500); }
+function stopAlarm() { if (alarmInterval) { clearInterval(alarmInterval); alarmInterval = null; } }
+
+// ---- Alert overlay ----
+var titleFlasher = null;
+
+function showAlert(type) {
+  var overlay = document.getElementById('alert-overlay');
+  var icon = document.getElementById('alert-icon');
+  var title = document.getElementById('alert-title');
+  var msg = document.getElementById('alert-msg');
+  var btns = document.getElementById('alert-buttons');
+
+  overlay.className = 'alert-overlay active ' + type;
+  btns.innerHTML = '';
+
+  function makeBtn(cls, label, action) {
+    var b = document.createElement('button');
+    b.className = 'alert-btn ' + cls;
+    b.textContent = label;
+    b.addEventListener('click', function() { dismissAlert(action); });
+    btns.appendChild(b);
+  }
+
+  if (type === 'work-done') {
+    icon.textContent = '☕';
+    title.textContent = 'Focus Block Complete!';
+    pickExercise();
+    msg.innerHTML = 'Great work! Try this stretch during your break:';
+    var exDiv = document.createElement('div');
+    exDiv.className = 'alert-exercise';
+    exDiv.innerHTML = renderExerciseHTML(currentExercise);
+    btns.parentNode.insertBefore(exDiv, btns);
+    makeBtn('green', 'Start Break', 'break');
+    makeBtn('secondary', 'Skip Break', 'skip');
+  } else {
+    icon.textContent = '⚡';
+    title.textContent = 'Break is Over!';
+    msg.textContent = 'Feeling refreshed? Time to lock back in.';
+    makeBtn('blue', 'Start Focus', 'work');
+    makeBtn('secondary', "I'm Done", 'done');
+  }
+
+  window.focus();
+  var flash = true;
+  var flashMsg = type === 'work-done' ? '⏰ BREAK TIME!' : '⏰ FOCUS TIME!';
+  titleFlasher = setInterval(function() {
+    document.title = flash ? flashMsg : 'FocusStone';
+    flash = !flash;
+  }, 800);
+
+  startAlarm();
+  if (type === 'work-done') {
+    startVoiceReminder('Time for a break! Great work. Stand up and stretch.');
+  } else {
+    startVoiceReminder('Break is over. Time to go back to your desk!');
+  }
+
+  if ('Notification' in window && Notification.permission === 'granted') {
+    var n = new Notification(
+      type === 'work-done' ? 'Focus block done!' : 'Break is over!',
+      { body: type === 'work-done' ? 'Time for a break.' : 'Ready for the next block?',
+        requireInteraction: true }
+    );
+    n.onclick = function() { window.focus(); n.close(); };
+  }
+}
+
+function dismissAlert(action) {
+  stopAlarm(); stopVoiceReminder();
+  if (titleFlasher) { clearInterval(titleFlasher); titleFlasher = null; }
+  var overlay = document.getElementById('alert-overlay');
+  var exDiv = overlay.querySelector('.alert-exercise');
+  if (exDiv) exDiv.remove();
+  overlay.className = 'alert-overlay';
+  document.title = 'FocusStone';
+
+  if (action === 'break') {
+    blocks++;
+    appendLog('- ' + hhmm() + '  ⏸ Block ' + blocks + ' done (' + Math.round(totalPhase / 60) + 'm)');
+    appendLog('- ' + hhmm() + '  ☕ Break — step away from the screen');
+    phase = 'break';
+    var isLong = (blocks % LONG_EVERY === 0) && blocks > 0;
+    startTimer(isLong ? LONG_BREAK_S : BREAK_S);
+  } else if (action === 'skip') {
+    blocks++;
+    appendLog('- ' + hhmm() + '  ⏸ Block ' + blocks + ' done (' + Math.round(totalPhase / 60) + 'm)');
+    appendLog('- ' + hhmm() + '  ⏭ Break skipped');
+    phase = 'idle'; render();
+  } else if (action === 'work') {
+    appendLog('- ' + hhmm() + '  ⏭ Break over');
+    phase = 'work';
+    appendLog('- ' + hhmm() + '  ▶ Focus block ' + (blocks + 1) + ' started');
+    startTimer(WORK_S);
+  } else {
+    appendLog('- ' + hhmm() + '  ⏭ Break over');
+    appendLog('- ' + hhmm() + '  ■ Session ended (' + blocks + ' blocks, ' + Math.round(totalWorkSeconds / 60) + 'm total)');
+    phase = 'idle'; render();
+  }
+}
+
+// ---- Notifications ----
+function requestNotifPermission() {
+  if ('Notification' in window && Notification.permission === 'default') {
+    Notification.requestPermission();
+  }
+}
+
+// ---- Timer ----
+function startTimer(seconds) {
+  stopTimer();
+  remaining = seconds; totalPhase = seconds;
+  ticker = setInterval(tick, 1000);
+  render();
+}
+
+function stopTimer() { if (ticker) { clearInterval(ticker); ticker = null; } }
+
+function tick() {
+  remaining--;
+  if (phase === 'work') totalWorkSeconds++;
+  if (remaining <= 0) { remaining = 0; stopTimer(); onPhaseEnd(); }
+  render();
+}
+
+function onPhaseEnd() {
+  if (phase === 'work') showAlert('work-done');
+  else if (phase === 'break') showAlert('break-done');
+}
+
+// ---- User actions ----
+function startFocus() {
+  requestNotifPermission();
+  audioCtx.resume();
+  if ('speechSynthesis' in window) {
+    var p = new SpeechSynthesisUtterance(''); p.volume = 0;
+    window.speechSynthesis.speak(p);
+  }
+  phase = 'work';
+  appendLog('- ' + hhmm() + '  ▶ Focus block ' + (blocks + 1) + ' started');
+  startTimer(WORK_S);
+  speak('Focus mode started. Stay locked in.');
+}
+
+function skipToBreak() {
+  blocks++;
+  var dur = totalPhase - remaining;
+  totalWorkSeconds += 0;
+  appendLog('- ' + hhmm() + '  ⏸ Block ' + blocks + ' done (' + Math.round(dur / 60) + 'm)');
+  appendLog('- ' + hhmm() + '  ☕ Break — step away from the screen');
+  phase = 'break';
+  var isLong = (blocks % LONG_EVERY === 0) && blocks > 0;
+  startTimer(isLong ? LONG_BREAK_S : BREAK_S);
+}
+
+function endBreak() {
+  appendLog('- ' + hhmm() + '  ⏭ Break over');
+  phase = 'idle'; stopTimer(); render();
+}
+
+function resetSession() {
+  stopAlarm(); stopVoiceReminder();
+  if (titleFlasher) { clearInterval(titleFlasher); titleFlasher = null; }
+  document.getElementById('alert-overlay').className = 'alert-overlay';
+  if (blocks > 0 || phase !== 'idle') {
+    appendLog('- ' + hhmm() + '  ■ Session reset (' + blocks + ' blocks, ' + Math.round(totalWorkSeconds / 60) + 'm total)');
+  }
+  phase = 'idle'; blocks = 0; totalWorkSeconds = 0; stopTimer(); remaining = 0; render();
+}
+
+// ---- Rendering ----
+function fmt(s) {
+  var m = Math.floor(s / 60); var sec = s % 60;
+  return (m < 10 ? '0' : '') + m + ':' + (sec < 10 ? '0' : '') + sec;
+}
+
+function render() {
+  var timerEl = document.getElementById('timer');
+  var phaseEl = document.getElementById('phase-name');
+  var progEl  = document.getElementById('progress');
+
+  if (phase === 'idle') {
+    timerEl.textContent = fmt(WORK_S); timerEl.className = 'timer idle';
+    phaseEl.textContent = 'READY'; phaseEl.className = 'phase-name idle';
+    progEl.style.width = '0%'; progEl.className = 'progress-fill';
+  } else if (phase === 'work') {
+    timerEl.textContent = fmt(remaining); timerEl.className = 'timer work';
+    phaseEl.textContent = 'FOCUSING'; phaseEl.className = 'phase-name work';
+    progEl.className = 'progress-fill work';
+    progEl.style.width = ((1 - remaining / totalPhase) * 100) + '%';
+  } else {
+    timerEl.textContent = fmt(remaining); timerEl.className = 'timer brk';
+    phaseEl.textContent = 'BREAK'; phaseEl.className = 'phase-name brk';
+    progEl.className = 'progress-fill brk';
+    progEl.style.width = ((1 - remaining / totalPhase) * 100) + '%';
+  }
+
+  document.getElementById('blocks').textContent = blocks;
+  document.getElementById('total-time').textContent = Math.round(totalWorkSeconds / 60) + 'm';
+
+  var breakExEl = document.getElementById('break-exercise');
+  if (phase === 'break' && currentExercise) {
+    breakExEl.innerHTML = renderExerciseHTML(currentExercise);
+    breakExEl.style.display = 'block';
+    breakExEl.onclick = function() { pickExercise(); render(); };
+  } else {
+    breakExEl.style.display = 'none'; breakExEl.innerHTML = '';
+  }
+
+  var acts = document.getElementById('actions');
+  if (phase === 'idle') {
+    acts.innerHTML = '<button class="primary" onclick="startFocus()">Start Focus</button>' +
+                     '<button class="danger" onclick="resetSession()">Reset</button>';
+  } else if (phase === 'work') {
+    acts.innerHTML = '<button onclick="skipToBreak()">Skip to Break</button>' +
+                     '<button class="danger" onclick="resetSession()">Reset</button>';
+  } else {
+    acts.innerHTML = '<button class="primary" onclick="startFocus()">Start Next Block</button>' +
+                     '<button onclick="endBreak()">End Break</button>' +
+                     '<button class="danger" onclick="resetSession()">Reset</button>';
+  }
+
+  document.title = phase === 'idle' ? 'FocusStone' :
+    fmt(remaining) + (phase === 'work' ? ' Focus' : ' Break') + ' — FocusStone';
+
+  renderPlanner();
+}
+
+function toast(msg) {
+  var t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(function() { t.classList.remove('show'); }, 1800);
+}
+
+// ---- Break Planner ----
+var STORAGE_KEY = 'focusstone_activities';
+var QUICK_SUGGESTIONS = [
+  { icon: '💧', text: 'Drink water' },
+  { icon: '🚶', text: 'Go for a walk' },
+  { icon: '🌱', text: 'Water the garden' },
+  { icon: '🧘', text: 'Meditate' },
+  { icon: '🍎', text: 'Grab a snack' },
+  { icon: '☕', text: 'Make tea/coffee' },
+  { icon: '🐕', text: 'Pet the dog' },
+  { icon: '📱', text: 'Call a friend' },
+  { icon: '🎵', text: 'Listen to music' },
+  { icon: '🧹', text: 'Tidy desk' }
+];
+
+function loadActivities() {
+  try { var r = localStorage.getItem(STORAGE_KEY); return r ? JSON.parse(r) : []; }
+  catch(e) { return []; }
+}
+
+function saveActivities(list) { localStorage.setItem(STORAGE_KEY, JSON.stringify(list)); }
+
+function addActivity(text) {
+  text = text.trim(); if (!text) return;
+  var list = loadActivities();
+  if (list.some(function(a) { return a.text.toLowerCase() === text.toLowerCase(); })) {
+    toast('Already added'); return;
+  }
+  list.push({ text: text, done: false, id: Date.now() });
+  saveActivities(list); renderPlanner();
+}
+
+function addActivityFromInput() {
+  var input = document.getElementById('activity-input');
+  addActivity(input.value); input.value = ''; input.focus();
+}
+
+function toggleActivity(id) {
+  var list = loadActivities();
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].id === id) { list[i].done = !list[i].done; break; }
+  }
+  saveActivities(list); renderPlanner();
+}
+
+function removeActivity(id) {
+  saveActivities(loadActivities().filter(function(a) { return a.id !== id; }));
+  renderPlanner();
+}
+
+function clearDoneActivities() {
+  saveActivities(loadActivities().filter(function(a) { return !a.done; }));
+  renderPlanner();
+}
+
+function renderPlanner() {
+  var list = loadActivities();
+  var listEl = document.getElementById('activity-list');
+  var footerEl = document.getElementById('planner-footer');
+  var countEl = document.getElementById('planner-count');
+  var doneCountEl = document.getElementById('done-count');
+  document.getElementById('planner').className = phase === 'break' ? 'card planner highlight' : 'card planner';
+
+  listEl.innerHTML = '';
+  if (list.length === 0) {
+    listEl.innerHTML = '<li class="planner-empty">Add activities above — they\'ll be here every break.</li>';
+    footerEl.style.display = 'none'; countEl.textContent = ''; return;
+  }
+
+  var doneN = 0;
+  for (var i = 0; i < list.length; i++) {
+    var a = list[i]; if (a.done) doneN++;
+    var li = document.createElement('li');
+    li.className = 'activity-item' + (a.done ? ' done' : '');
+    var cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = a.done;
+    (function(aid) { cb.addEventListener('change', function() { toggleActivity(aid); }); })(a.id);
+    var span = document.createElement('span'); span.className = 'act-text'; span.textContent = a.text;
+    var del = document.createElement('button'); del.className = 'act-del'; del.textContent = '×'; del.title = 'Remove';
+    (function(aid) { del.addEventListener('click', function() { removeActivity(aid); }); })(a.id);
+    li.appendChild(cb); li.appendChild(span); li.appendChild(del); listEl.appendChild(li);
+  }
+  countEl.textContent = doneN + '/' + list.length;
+  doneCountEl.textContent = doneN + ' of ' + list.length + ' done';
+  footerEl.style.display = doneN > 0 ? 'flex' : 'none';
+}
+
+function initQuickPicks() {
+  var c = document.getElementById('quick-picks');
+  for (var i = 0; i < QUICK_SUGGESTIONS.length; i++) {
+    (function(s) {
+      var btn = document.createElement('button');
+      btn.textContent = s.icon + ' ' + s.text;
+      btn.addEventListener('click', function() { addActivity(s.icon + ' ' + s.text); });
+      c.appendChild(btn);
+    })(QUICK_SUGGESTIONS[i]);
+  }
+}
+
+document.getElementById('activity-input').addEventListener('keydown', function(e) {
+  if (e.key === 'Enter') addActivityFromInput();
+});
+
+// ---- Service Worker ----
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(function() {});
+}
+
+// ---- Init ----
+renderVoiceBtn();
+if ('speechSynthesis' in window) {
+  window.speechSynthesis.getVoices();
+  window.speechSynthesis.onvoiceschanged = function() { window.speechSynthesis.getVoices(); };
+}
+initQuickPicks(); renderPlanner(); refreshLog(); render();
+</script>
+</body>
+</html>
