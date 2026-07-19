@@ -1,0 +1,17 @@
+# Secrets & device config — never commit
+firmware/config.h
+hermes/.env
+
+# Local worklogs
+hermes/logs/*.md
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Arduino build artifacts
+firmware/build/
+*.bin
+*.elf
